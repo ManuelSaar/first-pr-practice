@@ -2,7 +2,6 @@ package de.einsatzalarm.uhr
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 
 /**
@@ -27,17 +26,21 @@ class SetupActivity : Activity() {
         ring?.let { cfg.ringSeconds = it }
 
         val (scroll, col) = Ui.page(this)
+        col.addView(Ui.text(this, "EINRICHTUNG", 12f, bold = true, color = Ui.RED).apply { letterSpacing = 0.18f })
         if (!cfg.isConfigured) {
-            col.addView(Ui.text(this, "Einrichtung unvollständig", 16f, bold = true, color = Color.rgb(255, 82, 82)))
-            col.addView(Ui.text(this, "Bitte den kompletten Befehl vom Server verwenden (einsatzalarm uhr).", 13f))
+            col.addView(Ui.statusRing(this, Ui.RED, R.drawable.ic_close))
+            col.addView(Ui.text(this, "Unvollständig", 17f, bold = true, color = Ui.RED))
+            col.addView(Ui.text(this, "Bitte den kompletten Befehl vom Server verwenden (einsatzalarm uhr).", 12f, color = Ui.DIM))
         } else if (FirebaseSetup.init(this, cfg)) {
-            col.addView(Ui.text(this, "✓ Gespeichert", 18f, bold = true, color = Color.rgb(105, 240, 174)))
-            col.addView(Ui.text(this, "Die Uhr meldet sich jetzt für Alarme an. Klingeldauer: ${cfg.ringSeconds} s", 13f))
+            col.addView(Ui.statusRing(this, Ui.GREEN_LIGHT, R.drawable.ic_check))
+            col.addView(Ui.text(this, "Gespeichert", 17f, bold = true, color = Ui.GREEN_LIGHT))
+            col.addView(Ui.text(this, "Die Uhr meldet sich jetzt für Alarme an.\nKlingeldauer: ${cfg.ringSeconds} s", 12f, color = Ui.DIM))
         } else {
-            col.addView(Ui.text(this, "Gespeichert", 18f, bold = true, color = Color.YELLOW))
-            col.addView(Ui.text(this, "Bitte die Uhr einmal neu starten, damit die neuen Firebase-Werte aktiv werden.", 13f))
+            col.addView(Ui.statusRing(this, Ui.AMBER, R.drawable.ic_refresh))
+            col.addView(Ui.text(this, "Gespeichert", 17f, bold = true, color = Ui.AMBER))
+            col.addView(Ui.text(this, "Bitte die Uhr einmal neu starten, damit die neuen Werte aktiv werden.", 12f, color = Ui.DIM))
         }
-        col.addView(Ui.button(this, "Weiter", Color.rgb(21, 101, 192)) {
+        col.addView(Ui.button(this, "Weiter", Ui.BLUE, R.drawable.ic_play) {
             startActivity(Intent(this, MainActivity::class.java))
             finish()
         })

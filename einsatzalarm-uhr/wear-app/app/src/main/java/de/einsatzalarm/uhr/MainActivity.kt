@@ -5,89 +5,134 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import java.util.concurrent.TimeUnit
 
-/** Startseite: zeigt, ob alles bereit ist, und bietet einen Probealarm. */
+/** Startseite: großer Status-Kreis, Detail-Karte und Probealarm. */
 class MainActivity : Activity() {
+    private val handler = Handler(Looper.getMainLooper())
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        handler.removeCallbacks(rerender)
+        handler.postDelayed(rerender, 150)
+    }
+    private val rerender = Runnable { render() }
 
     override fun onResume() {
         super.onResume()
+        Config(this).addListener(prefListener)
         render()
+    }
+
+    override fun onPause() {
+        Config(this).removeListener(prefListener)
+        handler.removeCallbacksAndMessages(null)
+        super.onPause()
     }
 
     private fun render() {
         val cfg = Config(this)
         val (scroll, col) = Ui.page(this)
-        col.addView(Ui.text(this, "Einsatzalarm", 18f, bold = true, color = Color.rgb(255, 82, 82)))
 
-        val ok = Color.rgb(105, 240, 174)
-        val warn = Color.rgb(255, 213, 79)
-        val bad = Color.rgb(255, 82, 82)
+        // ---- Zustand bestimmen
+        val nm = getSystemService(NotificationManager::class.java)
+        val notifOk = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val fullscreenOk = Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent()
+        val batteryOk = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        val hb = cfg.lastHeartbeat
+        val hbAge = if (hb == 0L) -1L else System.currentTimeMillis() - hb
+        val serverStale = hbAge > HeartbeatWorker.WARN_AFTER_MS
 
-        if (!cfg.isConfigured) {
-            col.addView(Ui.text(this, "Noch nicht eingerichtet", 14f, bold = true, color = bad))
-            col.addView(Ui.text(this, "Einrichtung per PC/ADB – siehe Anleitung, Schritt „Uhr einrichten“.", 12f))
-        } else {
-            if (cfg.subscribed) {
-                col.addView(Ui.text(this, "✓ Push-Empfang aktiv", 14f, bold = true, color = ok))
-            } else {
-                col.addView(Ui.text(this, "✗ Push-Anmeldung fehlt", 14f, bold = true, color = bad))
-                if (cfg.subscribeError.isNotEmpty()) col.addView(Ui.text(this, cfg.subscribeError, 11f, color = Color.LTGRAY))
-                col.addView(Ui.button(this, "Erneut anmelden", Color.rgb(21, 101, 192)) {
-                    FirebaseSetup.init(this, cfg)
-                    it.postDelayed({ render() }, 3000)
-                })
-            }
-            val hb = cfg.lastHeartbeat
-            if (hb == 0L) {
-                col.addView(Ui.text(this, "Noch kein Lebenszeichen vom Server", 12f, color = warn))
-            } else {
-                val ageMin = TimeUnit.MILLISECONDS.toMinutes(System.currentTimeMillis() - hb)
-                val color = if (System.currentTimeMillis() - hb > HeartbeatWorker.WARN_AFTER_MS) bad else ok
-                col.addView(Ui.text(this, "Server zuletzt: " + formatAge(ageMin), 12f, color = color))
-            }
+        val (color, icon, headline) = when {
+            !cfg.isConfigured -> Triple(Ui.RED, R.drawable.ic_close, "NICHT EINGERICHTET")
+            !cfg.subscribed || !notifOk -> Triple(Ui.RED, R.drawable.ic_close, "NICHT BEREIT")
+            serverStale -> Triple(Ui.RED, R.drawable.ic_warning, "SERVER STILL")
+            !fullscreenOk || !batteryOk || hb == 0L -> Triple(Ui.AMBER, R.drawable.ic_check, "BEREIT")
+            else -> Triple(Ui.GREEN_LIGHT, R.drawable.ic_check, "BEREIT")
         }
 
-        // Berechtigungen prüfen
-        val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            col.addView(Ui.text(this, "Benachrichtigungen nicht erlaubt", 12f, bold = true, color = bad))
-            col.addView(Ui.button(this, "Erlauben", Color.rgb(21, 101, 192)) {
+        // ---- Kopf
+        col.addView(Ui.text(this, "EINSATZALARM", 12f, bold = true, color = Ui.RED).apply { letterSpacing = 0.18f })
+        col.addView(Ui.statusRing(this, color, icon))
+        col.addView(Ui.text(this, headline, 17f, bold = true, color = color).apply { letterSpacing = 0.08f })
+
+        // ---- Detail-Karte
+        if (cfg.isConfigured) {
+            val card = Ui.card(this)
+            card.addView(
+                if (cfg.subscribed) Ui.row(this, R.drawable.ic_bell, Ui.GREEN_LIGHT, "Push-Empfang aktiv")
+                else Ui.row(this, R.drawable.ic_bell, Ui.RED, "Push-Anmeldung fehlt"),
+            )
+            val serverText = when {
+                hb == 0L -> "Server: wartet auf erstes Signal"
+                else -> "Server: " + formatAge(TimeUnit.MILLISECONDS.toMinutes(hbAge))
+            }
+            val serverColor = when {
+                hb == 0L -> Ui.AMBER
+                serverStale -> Ui.RED
+                else -> Ui.GREEN_LIGHT
+            }
+            card.addView(Ui.row(this, R.drawable.ic_server, serverColor, serverText))
+            card.addView(Ui.row(this, R.drawable.ic_schedule, Ui.DIM, "Klingeldauer ${cfg.ringSeconds} s", Ui.DIM))
+            col.addView(card)
+            if (!cfg.subscribed && cfg.subscribeError.isNotEmpty()) {
+                col.addView(Ui.text(this, cfg.subscribeError, 10f, color = Ui.DIM))
+            }
+        } else {
+            col.addView(Ui.text(this, "Einrichtung per PC – siehe Anleitung, Schritt „Uhr einrichten“.", 12f, color = Ui.DIM))
+        }
+
+        // ---- Probleme mit Lösungs-Knopf
+        if (cfg.isConfigured && !cfg.subscribed) {
+            col.addView(Ui.button(this, "Erneut anmelden", Ui.BLUE, R.drawable.ic_refresh) { b ->
+                b.isEnabled = false
+                b.label = "Melde an …"
+                FirebaseSetup.init(this, cfg)
+                handler.postDelayed({ render() }, 8000)
+            })
+        }
+        if (!notifOk) {
+            col.addView(warnRow("Benachrichtigungen aus"))
+            col.addView(Ui.button(this, "Erlauben", Ui.BLUE, R.drawable.ic_bell) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
             })
         }
-        if (Build.VERSION.SDK_INT >= 34 && !nm.canUseFullScreenIntent()) {
-            col.addView(Ui.text(this, "Vollbild-Alarm nicht erlaubt", 12f, bold = true, color = warn))
-            col.addView(Ui.button(this, "Einstellung öffnen", Color.rgb(21, 101, 192)) { openFullScreenSettings() })
+        if (!fullscreenOk) {
+            col.addView(warnRow("Vollbild-Alarm nicht erlaubt"))
+            col.addView(Ui.button(this, "Einstellung öffnen", Ui.BLUE, R.drawable.ic_warning) { openFullScreenSettings() })
         }
-        val pm = getSystemService(PowerManager::class.java)
-        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-            col.addView(Ui.text(this, "Akku-Optimierung aktiv (siehe Anleitung)", 12f, color = warn))
-            col.addView(Ui.button(this, "Ausnahme anfragen", Color.rgb(21, 101, 192)) { requestBatteryExemption() })
+        if (!batteryOk) {
+            col.addView(warnRow("Akku-Optimierung aktiv"))
+            col.addView(Ui.button(this, "Ausnahme anfragen", Ui.BLUE, R.drawable.ic_warning) { requestBatteryExemption() })
         }
 
-        col.addView(Ui.button(this, "Probealarm (nur Uhr)", Color.rgb(198, 40, 40)) {
+        // ---- Aktionen
+        col.addView(Ui.button(this, "Probealarm", Ui.RED, R.drawable.ic_play) {
             AlarmService.start(this, AlarmData.localTest())
         })
         if (cfg.lastAlarm != null) {
-            col.addView(Ui.button(this, "Letzter Alarm", Color.rgb(60, 60, 60)) {
+            col.addView(Ui.button(this, "Letzter Alarm", Ui.GREY, R.drawable.ic_history, outline = true) {
                 startActivity(Intent(this, AlarmActivity::class.java))
             })
         }
-        col.addView(Ui.text(this, "Klingeldauer: ${cfg.ringSeconds} s", 11f, color = Color.GRAY))
-        col.addView(Ui.text(this, "Version ${appVersion()}", 10f, color = Color.GRAY))
+        col.addView(Ui.text(this, "Version ${appVersion()}", 10f, color = Color.DKGRAY).apply {
+            setPadding(0, Ui.dp(this@MainActivity, 10), 0, 0)
+        })
 
         setContentView(scroll)
         scroll.requestFocus()
+    }
+
+    private fun warnRow(s: String) = Ui.card(this).apply {
+        addView(Ui.row(this@MainActivity, R.drawable.ic_warning, Ui.AMBER, s, Ui.AMBER))
     }
 
     private fun formatAge(min: Long): String = when {

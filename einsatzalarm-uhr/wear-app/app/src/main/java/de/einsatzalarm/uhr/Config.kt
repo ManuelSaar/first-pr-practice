@@ -57,6 +57,13 @@ class Config(context: Context) {
 
     val topic: String get() = topicFor(accessKey)
 
+    /** Benachrichtigt bei Änderungen (z. B. Push-Anmeldung fertig). Listener stark referenzieren! */
+    fun addListener(l: SharedPreferences.OnSharedPreferenceChangeListener) =
+        prefs.registerOnSharedPreferenceChangeListener(l)
+
+    fun removeListener(l: SharedPreferences.OnSharedPreferenceChangeListener) =
+        prefs.unregisterOnSharedPreferenceChangeListener(l)
+
     /**
      * Merkt sich eine Alarm-ID. Gibt false zurück, wenn der Alarm schon einmal
      * empfangen wurde (Schutz gegen doppelte Zustellung).
