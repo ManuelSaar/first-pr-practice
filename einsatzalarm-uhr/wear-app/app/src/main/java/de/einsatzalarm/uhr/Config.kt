@@ -30,6 +30,11 @@ class Config(context: Context) {
         get() = prefs.getInt(K_RING, 120)
         set(v) = prefs.edit().putInt(K_RING, v.coerceIn(10, 900)).apply()
 
+    /** Alarmton: "martinshorn" (Standard) oder "doppelton". */
+    var sound: String
+        get() = prefs.getString(K_SOUND, AlarmSignal.Sound.MARTINSHORN.key) ?: AlarmSignal.Sound.MARTINSHORN.key
+        set(v) = prefs.edit().putString(K_SOUND, v).apply()
+
     var lastHeartbeat: Long
         get() = prefs.getLong(K_HEARTBEAT, 0L)
         set(v) = prefs.edit().putLong(K_HEARTBEAT, v).apply()
@@ -92,6 +97,7 @@ class Config(context: Context) {
         private const val K_FB_KEY = "fb_api_key"
         private const val K_FB_SENDER = "fb_sender_id"
         private const val K_RING = "ring_seconds"
+        private const val K_SOUND = "sound"
         private const val K_HEARTBEAT = "last_heartbeat"
         private const val K_WARNED = "relay_warned"
         private const val K_SUBSCRIBED = "subscribed"

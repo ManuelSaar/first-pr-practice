@@ -13,7 +13,8 @@ DIVERA ──Echtzeit──► Vermittlungsdienst ──Push (Firebase)──►
 **Was die Uhr beim Alarm macht**
 
 - Vollbild mit Stichwort, Uhrzeit, Einsatzort und Meldung
-- lauter Alarmton in Dauerschleife über den Wecker-Kanal (auch bei lautloser Uhr) + Dauervibration
+- lauter Alarmton in Dauerschleife über den Wecker-Kanal (auch bei lautloser Uhr) + Dauervibration.
+  Wählbar: **Martinshorn** („Lalü-lala“, Standard) oder hoher Doppelton – in der App unter „Alarmton“ antippen
 - Knöpfe für die Rückmelde-Optionen deiner Einheit (z. B. „Komme“, „Komme nicht“), dazu „Stumm“
 - Ton/Vibration enden nach 2 Minuten automatisch (einstellbar)
 - Warnung auf der Uhr, wenn der Server länger als 3 Stunden nichts von sich hören lässt

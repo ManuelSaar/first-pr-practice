@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        AlarmSignal.stopPreview()
         Config(this).removeListener(prefListener)
         handler.removeCallbacksAndMessages(null)
         super.onPause()
@@ -179,6 +180,18 @@ class MainActivity : Activity() {
             card.addView(Ui.row(this, R.drawable.ic_refresh, if (cfg.diveraError.isNotEmpty()) Ui.AMBER else Ui.DIM, diveraText, Ui.DIM))
             card.addView(Ui.row(this, R.drawable.ic_schedule, Ui.DIM, "Klingeldauer ${cfg.ringSeconds} s", Ui.DIM))
             s.add(card)
+
+            // ---- Alarmton: antippen = wechseln und anhören
+            val sound = AlarmSignal.Sound.of(cfg.sound)
+            val soundCard = Ui.glass(this, padH = 12, padV = 7)
+            soundCard.addView(Ui.row(this, R.drawable.ic_bell, Ui.RED_TEXT, "Alarmton: ${sound.title}", Color.WHITE, 12f))
+            soundCard.addView(Ui.text(this, "Antippen: wechseln und anhören", 9f, Ui.DIM, Ui.W.REGULAR, center = false))
+            Ui.clickable(soundCard) {
+                val next = sound.next()
+                cfg.sound = next.key
+                AlarmSignal.preview(next)
+            }
+            s.add(soundCard)
             if (!cfg.subscribed && cfg.subscribeError.isNotEmpty()) {
                 s.add(Ui.text(this, cfg.subscribeError, 9f, Ui.DIM, Ui.W.REGULAR))
             }
