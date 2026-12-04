@@ -18,6 +18,17 @@ DIVERA ──Echtzeit──► Vermittlungsdienst ──Push (Firebase)──►
 - Ton/Vibration enden nach 2 Minuten automatisch (einstellbar)
 - Warnung auf der Uhr, wenn der Server länger als 3 Stunden nichts von sich hören lässt
 
+**Weitere Funktionen (ab Version 2.0)**
+
+- **Termine:** anstehende DIVERA-Termine mit Zusage / Unsicher / Absage direkt von der Uhr
+- **Mein Status:** eigenen Status setzen (z. B. „Verfügbar“ / „Nicht verfügbar“)
+- **Infos:** Mitteilungen deiner Einheit lesen
+- **Kachel:** Auf dem Zifferblatt zur Seite wischen → Bereit-Status, eigener Status und nächster Termin.
+  Falls sie nicht erscheint: Zifferblatt lange drücken bzw. ganz nach rechts wischen → „+ Kachel hinzufügen“ → „Einsatzalarm“.
+
+Termine, Status und Mitteilungen holt die Uhr direkt bei DIVERA (über WLAN oder LTE) – am Server
+muss dafür nichts geändert werden. Sie werden beim Öffnen der App und stündlich aktualisiert.
+
 > ⚠️ **Wichtig:** Das ist ein privates Hilfsmittel und **kein Ersatz** für Pager oder die offizielle
 > DIVERA-App. Sprich die Nutzung mit deiner Wehrführung ab – Alarmdaten (z. B. Einsatzort) laufen
 > über deinen Server und Google Firebase.
@@ -219,7 +230,7 @@ Optional – Klingeldauer ändern (Sekunden, Standard 120):
 
 ## 6. Testen
 
-1. **Nur Uhr:** In der App auf **„Probealarm (nur Uhr)“** tippen → Ton, Vibration, Vollbild.
+1. **Nur Uhr:** In der App auf **„Probe“** (roter Blitz) tippen → Ton, Vibration, Vollbild.
 2. **Über den Server:** Auf dem Server `einsatzalarm test` → die Uhr klingelt nach wenigen Sekunden.
    Bei Probealarmen wird **nichts** an DIVERA gesendet.
 3. **Ohne Handy:** Bluetooth am Handy ausschalten (Uhr nutzt dann die eSIM/LTE) und Test 2 wiederholen.
@@ -242,6 +253,8 @@ Teste auch: Uhr gesperrt, Uhr im „Nicht stören“-Modus, Uhr im Schlafmodus.
 | Echte DIVERA-Alarme kommen nicht | `einsatzalarm log` prüfen. Erscheint „übersprungen (… nicht an mich adressiert)“, ggf. `ONLY_ADDRESSED=0` in `/opt/einsatzalarm-relay/relay.env` setzen und neu starten |
 | Uhr warnt „keine Verbindung“ | Server prüfen: `einsatzalarm status` / `einsatzalarm log`. In der Oracle-Konsole nachsehen, ob die Instanz läuft |
 | Rückmeldung: „Fehler … HTTP 403“ | Dein Accesskey darf keine Rückmeldung senden – bitte beim DIVERA-Admin nachfragen |
+| Unten in der App steht „DIVERA: …“ mit Fehler | Uhr hat gerade kein Internet, oder der Accesskey ist falsch (Teil 5 wiederholen). Termine/Status werden dann nicht aktualisiert – Alarme kommen trotzdem über den Server |
+| Termin-Zusage oder Status: „Fehler … HTTP 403“ | Deine Rechte in DIVERA erlauben das nicht – beim DIVERA-Admin nachfragen |
 | `adb pair` klappt nicht | Uhr und PC müssen im selben WLAN sein; Kopplungsfenster auf der Uhr offen lassen |
 
 ## Updates
@@ -274,3 +287,4 @@ Teste auch: Uhr gesperrt, Uhr im „Nicht stören“-Modus, Uhr im Schlafmodus.
     installiert werden können. Die App wird nur per ADB installiert.
 - **Build:** GitHub Actions (`.github/workflows/einsatzalarm-uhr.yml`) baut die APK und veröffentlicht sie als Release.
 - **Tests:** `cd relay && python -m pytest`, `cd wear-app && ./gradlew testReleaseUnitTest`
+- **Schrift:** Inter (SIL Open Font License 1.1, siehe `wear-app/FONT-LICENSE-Inter.txt`).
