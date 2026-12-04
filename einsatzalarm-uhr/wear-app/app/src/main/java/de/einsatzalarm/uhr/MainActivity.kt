@@ -14,9 +14,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.widget.LinearLayout
+import android.widget.TextClock
 import java.util.concurrent.TimeUnit
 
-/** Startseite: großer Status-Kreis, Detail-Karte und Probealarm. */
+/** Startseite: Uhrzeit, Bereit-Ring, eigener Status und Menü (Termine, Infos, Probealarm). */
 class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
@@ -24,11 +28,13 @@ class MainActivity : Activity() {
         handler.postDelayed(rerender, 150)
     }
     private val rerender = Runnable { render() }
+    private var savedScroll = 0
 
     override fun onResume() {
         super.onResume()
         Config(this).addListener(prefListener)
         render()
+        if (Config(this).isConfigured) DiveraStore.refreshAsync(this)
     }
 
     override fun onPause() {
@@ -39,7 +45,7 @@ class MainActivity : Activity() {
 
     private fun render() {
         val cfg = Config(this)
-        val (scroll, col) = Ui.page(this)
+        val snap = DiveraStore.cached(this)
 
         // ---- Zustand bestimmen
         val nm = getSystemService(NotificationManager::class.java)
@@ -51,94 +57,192 @@ class MainActivity : Activity() {
         val hbAge = if (hb == 0L) -1L else System.currentTimeMillis() - hb
         val serverStale = hbAge > HeartbeatWorker.WARN_AFTER_MS
 
-        val (color, icon, headline) = when {
-            !cfg.isConfigured -> Triple(Ui.RED, R.drawable.ic_close, "NICHT EINGERICHTET")
-            !cfg.subscribed || !notifOk -> Triple(Ui.RED, R.drawable.ic_close, "NICHT BEREIT")
-            serverStale -> Triple(Ui.RED, R.drawable.ic_warning, "SERVER STILL")
-            !fullscreenOk || !batteryOk || hb == 0L -> Triple(Ui.AMBER, R.drawable.ic_check, "BEREIT")
-            else -> Triple(Ui.GREEN_LIGHT, R.drawable.ic_check, "BEREIT")
+        val (color, headline) = when {
+            !cfg.isConfigured -> Ui.RED to "NICHT EINGERICHTET"
+            !cfg.subscribed || !notifOk -> Ui.RED to "NICHT BEREIT"
+            serverStale -> Ui.RED to "SERVER STILL"
+            !fullscreenOk || !batteryOk || hb == 0L -> Ui.AMBER to "BEREIT · PRÜFEN"
+            else -> Ui.GREEN to "BEREIT · PUSH OK"
         }
 
-        // ---- Kopf
-        col.addView(Ui.text(this, "EINSATZALARM", 12f, bold = true, color = Ui.RED).apply { letterSpacing = 0.18f })
-        col.addView(Ui.statusRing(this, color, icon))
-        col.addView(Ui.text(this, headline, 17f, bold = true, color = color).apply { letterSpacing = 0.08f })
+        val s = Screen(this, Ui.BG_HOME, topDp = 26)
+        s.overlay(EdgeRing(this).apply {
+            this.color = color
+            progress = 1f
+            strokeDp = 4f
+        })
+        s.overlay(CurvedText(this).apply {
+            text = "EINSATZALARM"
+            this.color = Ui.RED_TEXT
+            sizeSp = 8.5f
+            spacing = 0.3f
+            edgeDp = 9f
+        })
 
-        // ---- Detail-Karte
+        // ---- Uhrzeit und Datum
+        s.add(TextClock(this).apply {
+            format24Hour = "HH:mm"
+            format12Hour = "HH:mm"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 36f)
+            setTextColor(Color.WHITE)
+            typeface = Ui.font(this@MainActivity, Ui.W.LIGHT)
+            includeFontPadding = false
+            letterSpacing = -0.02f
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, Ui.dp(this@MainActivity, 6), 0, 0)
+        })
+        s.add(TextClock(this).apply {
+            format24Hour = "EEEE, d. MMM"
+            format12Hour = "EEEE, d. MMM"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTextColor(Ui.DIM)
+            typeface = Ui.font(this@MainActivity, Ui.W.REGULAR)
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, Ui.dp(this@MainActivity, 2), 0, 0)
+        })
+
+        // ---- Bereit-Etikett
+        s.add(Ui.chip(this, headline, color).apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = Ui.dp(this@MainActivity, 7)
+        })
+
         if (cfg.isConfigured) {
-            val card = Ui.card(this)
+            // ---- Mein Status
+            val st = snap?.currentStatus
+            val stColor = st?.let { Ui.parseColor(it.color, Ui.GREEN) } ?: Ui.DIM
+            val card = Ui.glass(this, padH = 10, padV = 6)
+            card.orientation = LinearLayout.HORIZONTAL
+            card.gravity = Gravity.CENTER_VERTICAL
+            card.addView(Ui.icon(this, R.drawable.ic_person, stColor, 16).apply {
+                (layoutParams as LinearLayout.LayoutParams).marginEnd = Ui.dp(this@MainActivity, 8)
+            })
+            card.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(Ui.text(this@MainActivity, "Mein Status", 8.5f, Ui.DIM, Ui.W.REGULAR, center = false))
+                addView(Ui.text(this@MainActivity, st?.name ?: if (snap == null) "Lade …" else "–", 12f, Color.WHITE, Ui.W.BOLD, center = false).apply {
+                    maxLines = 1
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            card.addView(Ui.icon(this, R.drawable.ic_chev, Color.rgb(102, 102, 102), 16))
+            card.layoutParams = LinearLayout.LayoutParams(Ui.dp(this, 150), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = Ui.dp(this@MainActivity, 7)
+            }
+            Ui.clickable(card) { startActivity(Intent(this, StatusActivity::class.java)) }
+            s.add(card)
+        }
+
+        // ---- Menü
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = Ui.wrap(Ui.dp(this@MainActivity, 6))
+        }
+        if (cfg.isConfigured) {
+            menu.addView(MenuTile(this, "Termine", Ui.BLUE, R.drawable.ic_calendar).apply {
+                setBadge(snap?.openEvents() ?: 0)
+                setOnClickListener { startActivity(Intent(this@MainActivity, EventsActivity::class.java)) }
+            })
+            menu.addView(MenuTile(this, "Infos", Ui.PURPLE, R.drawable.ic_mail).apply {
+                setBadge(snap?.unreadNews ?: 0)
+                setOnClickListener { startActivity(Intent(this@MainActivity, NewsActivity::class.java)) }
+            })
+        }
+        menu.addView(MenuTile(this, "Probe", Ui.RED, R.drawable.ic_bolt).apply {
+            setOnClickListener { AlarmService.start(this@MainActivity, AlarmData.localTest()) }
+        })
+        s.add(menu)
+
+        // ---- Details (unterhalb, per Lünette scrollen)
+        if (cfg.isConfigured) {
+            val card = Ui.glass(this)
+            (card.layoutParams as LinearLayout.LayoutParams).topMargin = Ui.dp(this, 16)
             card.addView(
-                if (cfg.subscribed) Ui.row(this, R.drawable.ic_bell, Ui.GREEN_LIGHT, "Push-Empfang aktiv")
+                if (cfg.subscribed) Ui.row(this, R.drawable.ic_bell, Ui.GREEN, "Push-Empfang aktiv")
                 else Ui.row(this, R.drawable.ic_bell, Ui.RED, "Push-Anmeldung fehlt"),
             )
             val serverText = when {
-                hb == 0L -> "Server: wartet auf erstes Signal"
+                hb == 0L -> "Server: wartet auf Signal"
                 else -> "Server: " + formatAge(TimeUnit.MILLISECONDS.toMinutes(hbAge))
             }
             val serverColor = when {
                 hb == 0L -> Ui.AMBER
                 serverStale -> Ui.RED
-                else -> Ui.GREEN_LIGHT
+                else -> Ui.GREEN
             }
             card.addView(Ui.row(this, R.drawable.ic_server, serverColor, serverText))
+            val diveraText = when {
+                cfg.diveraError.isNotEmpty() -> "DIVERA: ${cfg.diveraError}"
+                snap == null -> "DIVERA: lade …"
+                else -> "DIVERA: " + formatAge((System.currentTimeMillis() / 1000 - snap.fetchedAt) / 60)
+            }
+            card.addView(Ui.row(this, R.drawable.ic_refresh, if (cfg.diveraError.isNotEmpty()) Ui.AMBER else Ui.DIM, diveraText, Ui.DIM))
             card.addView(Ui.row(this, R.drawable.ic_schedule, Ui.DIM, "Klingeldauer ${cfg.ringSeconds} s", Ui.DIM))
-            col.addView(card)
+            s.add(card)
             if (!cfg.subscribed && cfg.subscribeError.isNotEmpty()) {
-                col.addView(Ui.text(this, cfg.subscribeError, 10f, color = Ui.DIM))
+                s.add(Ui.text(this, cfg.subscribeError, 9f, Ui.DIM, Ui.W.REGULAR))
             }
         } else {
-            col.addView(Ui.text(this, "Einrichtung per PC – siehe Anleitung, Schritt „Uhr einrichten“.", 12f, color = Ui.DIM))
+            s.add(Ui.text(this, "Einrichtung per PC – siehe Anleitung, Schritt „Uhr einrichten“.", 11f, Ui.DIM, Ui.W.REGULAR).apply {
+                setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
+            })
         }
 
         // ---- Probleme mit Lösungs-Knopf
         if (cfg.isConfigured && !cfg.subscribed) {
-            col.addView(Ui.button(this, "Erneut anmelden", Ui.BLUE, R.drawable.ic_refresh) { b ->
-                b.isEnabled = false
-                b.label = "Melde an …"
-                FirebaseSetup.init(this, cfg)
-                handler.postDelayed({ render() }, 8000)
+            s.add(Pill(this, "Erneut anmelden", Ui.BLUE, R.drawable.ic_refresh).apply {
+                setOnClickListener {
+                    isEnabled = false
+                    label = "Melde an …"
+                    FirebaseSetup.init(this@MainActivity, cfg)
+                    handler.postDelayed({ render() }, 8000)
+                }
             })
         }
         if (!notifOk) {
-            col.addView(warnRow("Benachrichtigungen aus"))
-            col.addView(Ui.button(this, "Erlauben", Ui.BLUE, R.drawable.ic_bell) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            s.add(warnRow("Benachrichtigungen aus"))
+            s.add(Pill(this, "Erlauben", Ui.BLUE, R.drawable.ic_bell).apply {
+                setOnClickListener { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
             })
         }
         if (!fullscreenOk) {
-            col.addView(warnRow("Vollbild-Alarm nicht erlaubt"))
-            col.addView(Ui.button(this, "Einstellung öffnen", Ui.BLUE, R.drawable.ic_warning) { openFullScreenSettings() })
-        }
-        if (!batteryOk) {
-            col.addView(warnRow("Akku-Optimierung aktiv"))
-            col.addView(Ui.button(this, "Ausnahme anfragen", Ui.BLUE, R.drawable.ic_warning) { requestBatteryExemption() })
-        }
-
-        // ---- Aktionen
-        col.addView(Ui.button(this, "Probealarm", Ui.RED, R.drawable.ic_play) {
-            AlarmService.start(this, AlarmData.localTest())
-        })
-        if (cfg.lastAlarm != null) {
-            col.addView(Ui.button(this, "Letzter Alarm", Ui.GREY, R.drawable.ic_history, outline = true) {
-                startActivity(Intent(this, AlarmActivity::class.java))
+            s.add(warnRow("Vollbild-Alarm nicht erlaubt"))
+            s.add(Pill(this, "Einstellung öffnen", Ui.BLUE, R.drawable.ic_warning).apply {
+                setOnClickListener { openFullScreenSettings() }
             })
         }
-        col.addView(Ui.text(this, "Version ${appVersion()}", 10f, color = Color.DKGRAY).apply {
+        if (!batteryOk) {
+            s.add(warnRow("Akku-Optimierung aktiv"))
+            s.add(Pill(this, "Ausnahme anfragen", Ui.BLUE, R.drawable.ic_warning).apply {
+                setOnClickListener { requestBatteryExemption() }
+            })
+        }
+
+        if (cfg.lastAlarm != null) {
+            s.add(Pill(this, "Letzter Alarm", Ui.GREY, R.drawable.ic_history, ghost = true).apply {
+                setOnClickListener { startActivity(Intent(this@MainActivity, AlarmActivity::class.java)) }
+            })
+        }
+        s.add(Ui.text(this, "Version ${appVersion()}", 9f, Ui.MUTED, Ui.W.REGULAR).apply {
             setPadding(0, Ui.dp(this@MainActivity, 10), 0, 0)
         })
 
-        setContentView(scroll)
-        scroll.requestFocus()
+        // Scroll-Position beim Neuzeichnen behalten
+        val keep = savedScroll
+        s.scroll.setOnScrollChangeListener { _, _, y, _, _ -> savedScroll = y }
+        s.show()
+        if (keep > 0) s.scroll.post { s.scroll.scrollTo(0, keep) }
     }
 
-    private fun warnRow(s: String) = Ui.card(this).apply {
-        addView(Ui.row(this@MainActivity, R.drawable.ic_warning, Ui.AMBER, s, Ui.AMBER))
+    private fun warnRow(text: String) = Ui.glass(this, highlight = Ui.AMBER).apply {
+        addView(Ui.row(this@MainActivity, R.drawable.ic_warning, Ui.AMBER, text, Ui.AMBER))
     }
 
     private fun formatAge(min: Long): String = when {
         min < 1 -> "gerade eben"
         min < 60 -> "vor $min Min."
-        else -> "vor ${min / 60} Std. ${min % 60} Min."
+        min < 60 * 24 -> "vor ${min / 60} Std. ${min % 60} Min."
+        else -> "vor ${min / (60 * 24)} Tagen"
     }
 
     private fun appVersion(): String =

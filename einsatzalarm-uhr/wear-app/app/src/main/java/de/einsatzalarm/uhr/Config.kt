@@ -48,6 +48,14 @@ class Config(context: Context) {
         get() = prefs.getString(K_LAST_ALARM, "") ?: ""
         set(v) = prefs.edit().putString(K_LAST_ALARM, v).commit().let { }
 
+    /** Zwischengespeicherter DIVERA-Stand (Status, Termine, Mitteilungen) als JSON. */
+    var diveraCache: String
+        get() = prefs.getString(K_DIVERA_CACHE, "") ?: ""
+        set(v) = prefs.edit().putString(K_DIVERA_CACHE, v).apply()
+    var diveraError: String
+        get() = prefs.getString(K_DIVERA_ERR, "") ?: ""
+        set(v) { if (v != diveraError) prefs.edit().putString(K_DIVERA_ERR, v).apply() }
+
     val lastAlarm: AlarmData?
         get() = lastAlarmJson.takeIf { it.isNotEmpty() }?.let { runCatching { AlarmData.fromJson(it) }.getOrNull() }
 
@@ -90,6 +98,8 @@ class Config(context: Context) {
         private const val K_SUB_ERR = "subscribe_error"
         private const val K_LAST_ALARM = "last_alarm"
         private const val K_SEEN = "seen_alarms"
+        private const val K_DIVERA_CACHE = "divera_cache"
+        private const val K_DIVERA_ERR = "divera_error"
 
         /** Muss exakt zu topic_for() im Vermittlungsdienst passen. */
         fun topicFor(accessKey: String): String {

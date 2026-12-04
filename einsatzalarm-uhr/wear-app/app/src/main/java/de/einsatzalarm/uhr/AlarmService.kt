@@ -52,9 +52,11 @@ class AlarmService : Service() {
             this, Notifications.ID_ALARM, notification,
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0,
         )
+        val ringMs = Config(this).ringSeconds * 1000L
+        ringTotalMs = ringMs
+        ringUntil = System.currentTimeMillis() + ringMs
         ringing = true
 
-        val ringMs = Config(this).ringSeconds * 1000L
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "einsatzalarm:alarm")
@@ -96,6 +98,7 @@ class AlarmService : Service() {
 
     private fun stopSignal() {
         ringing = false
+        ringUntil = 0L
         handler.removeCallbacks(timeout)
         signal?.stop()
         wakeLock?.let { if (it.isHeld) it.release() }
@@ -117,6 +120,22 @@ class AlarmService : Service() {
         @Volatile
         var ringing: Boolean = false
             private set
+
+        /** Ende der Klingelzeit (ms) und Gesamtdauer – für den Restzeit-Ring. */
+        @Volatile
+        var ringUntil: Long = 0L
+            private set
+
+        @Volatile
+        var ringTotalMs: Long = 1L
+            private set
+
+        /** Anteil der verbleibenden Klingelzeit, 0..1. */
+        fun remainingFraction(): Float {
+            if (!ringing) return 0f
+            val left = ringUntil - System.currentTimeMillis()
+            return (left.toFloat() / ringTotalMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        }
 
         /** Startet den Alarm. Gibt false zurück, wenn Android den Start verweigert. */
         fun start(ctx: Context, alarm: AlarmData): Boolean {

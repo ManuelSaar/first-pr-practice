@@ -54,8 +54,8 @@ jobs:
       - name: Als Release veröffentlichen
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: einsatzalarm-uhr-v1.0.${{ github.run_number }}
-          name: Einsatzalarm-Uhr 1.0.${{ github.run_number }}
+          tag_name: einsatzalarm-uhr-v2.0.${{ github.run_number }}
+          name: Einsatzalarm-Uhr 2.0.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           make_latest: "true"
           body: |

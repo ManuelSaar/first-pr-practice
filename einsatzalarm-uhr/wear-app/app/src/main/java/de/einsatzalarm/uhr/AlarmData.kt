@@ -73,10 +73,19 @@ data class AlarmData(
             }.getOrDefault(emptyList())
         }
 
+        private val CODE = Regex("^([A-ZÄÖÜ]{1,5}[ -]?\\d{1,2}[A-Za-z]?)\\s*[-–:|]?\\s+(.+)$")
+
+        /** Trennt das Stichwort-Kürzel ab: "F2 – Wohnungsbrand" → ("F2", "Wohnungsbrand"). */
+        fun splitTitle(title: String): Pair<String, String> {
+            val t = title.trim()
+            val m = CODE.find(t) ?: return "" to t
+            return m.groupValues[1] to m.groupValues[2].trim()
+        }
+
         /** Probealarm direkt auf der Uhr (ohne Server). */
         fun localTest(): AlarmData = AlarmData(
             id = "lokal-${System.currentTimeMillis()}",
-            title = "PROBEALARM",
+            title = "Probealarm",
             text = "Lokaler Test auf der Uhr. Rückmeldungen werden nicht an DIVERA gesendet.",
             address = "Musterstraße 1, Musterstadt",
             date = System.currentTimeMillis() / 1000,
@@ -86,6 +95,7 @@ data class AlarmData(
             options = listOf(
                 StatusOption(1, "Komme", "#2e7d32"),
                 StatusOption(2, "Komme nicht", "#c62828"),
+                StatusOption(3, "Komme später", "#f9a825"),
             ),
         )
     }

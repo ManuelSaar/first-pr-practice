@@ -3,6 +3,10 @@ package de.einsatzalarm.uhr
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.view.Gravity
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.content.res.ColorStateList
 
 /**
  * Einrichtung per ADB, z. B.:
@@ -25,26 +29,46 @@ class SetupActivity : Activity() {
             ?: e.getIntExtra("ring_seconds", -1).takeIf { it > 0 }
         ring?.let { cfg.ringSeconds = it }
 
-        val (scroll, col) = Ui.page(this)
-        col.addView(Ui.text(this, "EINRICHTUNG", 12f, bold = true, color = Ui.RED).apply { letterSpacing = 0.18f })
-        if (!cfg.isConfigured) {
-            col.addView(Ui.statusRing(this, Ui.RED, R.drawable.ic_close))
-            col.addView(Ui.text(this, "Unvollständig", 17f, bold = true, color = Ui.RED))
-            col.addView(Ui.text(this, "Bitte den kompletten Befehl vom Server verwenden (einsatzalarm uhr).", 12f, color = Ui.DIM))
-        } else if (FirebaseSetup.init(this, cfg)) {
-            col.addView(Ui.statusRing(this, Ui.GREEN_LIGHT, R.drawable.ic_check))
-            col.addView(Ui.text(this, "Gespeichert", 17f, bold = true, color = Ui.GREEN_LIGHT))
-            col.addView(Ui.text(this, "Die Uhr meldet sich jetzt für Alarme an.\nKlingeldauer: ${cfg.ringSeconds} s", 12f, color = Ui.DIM))
-        } else {
-            col.addView(Ui.statusRing(this, Ui.AMBER, R.drawable.ic_refresh))
-            col.addView(Ui.text(this, "Gespeichert", 17f, bold = true, color = Ui.AMBER))
-            col.addView(Ui.text(this, "Bitte die Uhr einmal neu starten, damit die neuen Werte aktiv werden.", 12f, color = Ui.DIM))
+        val (color, icon, title, detail) = when {
+            !cfg.isConfigured -> Quad(Ui.RED, R.drawable.ic_close, "Unvollständig",
+                "Bitte den kompletten Befehl vom Server verwenden (einsatzalarm uhr).")
+            FirebaseSetup.init(this, cfg) -> Quad(Ui.GREEN, R.drawable.ic_check, "Gespeichert",
+                "Die Uhr meldet sich jetzt für Alarme an.\nKlingeldauer: ${cfg.ringSeconds} s")
+            else -> Quad(Ui.AMBER, R.drawable.ic_refresh, "Gespeichert",
+                "Bitte die Uhr einmal neu starten, damit die neuen Werte aktiv werden.")
         }
-        col.addView(Ui.button(this, "Weiter", Ui.BLUE, R.drawable.ic_play) {
-            startActivity(Intent(this, MainActivity::class.java))
-            finish()
+        if (cfg.isConfigured) DiveraStore.refreshAsync(this, force = true)
+
+        val s = Screen(this, Ui.BG_HOME, topDp = 30)
+        s.overlay(EdgeRing(this).apply { this.color = color })
+        s.overlay(CurvedText(this).apply {
+            text = "EINRICHTUNG"
+            this.color = Ui.RED_TEXT
+            sizeSp = 8.5f
+            spacing = 0.3f
+            edgeDp = 9f
         })
-        setContentView(scroll)
-        scroll.requestFocus()
+        s.add(FrameLayout(this).apply {
+            background = Ui.oval(Ui.alpha(color, 0x28), color, Ui.dp(this@SetupActivity, 3))
+            addView(ImageView(this@SetupActivity).apply {
+                setImageResource(icon)
+                imageTintList = ColorStateList.valueOf(color)
+            }, FrameLayout.LayoutParams(Ui.dp(this@SetupActivity, 34), Ui.dp(this@SetupActivity, 34), Gravity.CENTER))
+            layoutParams = Ui.wrap(Ui.dp(this@SetupActivity, 8)).apply {
+                width = Ui.dp(this@SetupActivity, 70)
+                height = Ui.dp(this@SetupActivity, 70)
+            }
+        })
+        s.add(Ui.text(this, title, 16f, color, Ui.W.EXTRABOLD).apply { setPadding(0, Ui.dp(this@SetupActivity, 8), 0, 0) })
+        s.add(Ui.text(this, detail, 11f, Ui.DIM, Ui.W.REGULAR).apply { setPadding(0, Ui.dp(this@SetupActivity, 4), 0, 0) })
+        s.add(Pill(this, "Weiter", Ui.BLUE, R.drawable.ic_play).apply {
+            setOnClickListener {
+                startActivity(Intent(this@SetupActivity, MainActivity::class.java))
+                finish()
+            }
+        })
+        s.show()
     }
+
+    private data class Quad(val color: Int, val icon: Int, val title: String, val detail: String)
 }
